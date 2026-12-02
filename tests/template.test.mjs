@@ -6,7 +6,18 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+function extractInlineScript(page) {
+  const open = '<script>';
+  const close = '</script>';
+  const start = page.indexOf(open);
+  if (start < 0) throw new Error('inline script not found');
+  const end = page.lastIndexOf(close);
+  if (end < start) throw new Error('script close not found');
+  return page.slice(start + open.length, end);
+}
+
+const script = extractInlineScript(html);
 
 function el() {
   const classes = new Set();
@@ -53,4 +64,23 @@ test('two quick next clicks advance two stamps', () => {
   page.els.next.onclick();  // within the 300ms flip
   page.fire(300);
   assert.equal(page.get('cur'), 2);
+});
+
+test('esc neutralizes HTML metacharacters for bypass-shaped input', () => {
+  const page = load();
+  const samples = [
+    '</script><img src=x onerror=alert(1)>',
+    '<script \n>foo</script>',
+    '<SCRIPT SRC=//x></SCRIPT>',
+    '<!--',
+  ];
+  for (const raw of samples) {
+    const got = page.get(`esc(${JSON.stringify(raw)})`);
+    const want = raw
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+    assert.equal(got, want, raw);
+  }
 });

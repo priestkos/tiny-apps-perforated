@@ -44,13 +44,29 @@ class BuildTest(unittest.TestCase):
         total = len(json.loads((ROOT / 'src/meta.json').read_text(encoding='utf8')))
         self.assertIn(f'links out to {total} small web apps', (ROOT / 'README.md').read_text(encoding='utf8'))
 
-    def test_build_escapes_script_close(self):
-        html = build(set_desc('bad </script><img src=x onerror=alert(1)> <!-- x'))
+    def _assert_sets_data_safe(self, html, expected_descs):
         data = re.search(r'const SETS=(.*?);\n', html).group(1)
         self.assertNotIn('</', data)
         self.assertNotIn('<!--', data)
         descs = [i['d'] for s in json.loads(data) for i in s['items']]
-        self.assertIn('bad </script><img src=x onerror=alert(1)> <!-- x', descs)  # text survives intact
+        for text in expected_descs:
+            self.assertIn(text, descs)
+
+    def test_build_escapes_script_close(self):
+        payload = 'bad </script><img src=x onerror=alert(1)> <!-- x'
+        html = build(set_desc(payload))
+        self._assert_sets_data_safe(html, [payload])
+
+    def test_build_escapes_script_bypass_shapes(self):
+        payloads = [
+            '</script ><img src=x onerror=alert(1)>',
+            '<ScRiPt>alert(1)</script>',
+            '<script foo="bar">x</script>',
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                html = build(set_desc(payload))
+                self._assert_sets_data_safe(html, [payload])
 
     def test_total_placeholder_in_data_kept(self):
         html = build(set_desc('costs {{TOTAL}} coins'))
