@@ -200,7 +200,8 @@ footer a{color:#b59d72}
 /*DATA*/
 document.documentElement.classList.add('js');
 /* Markup below is built from this file's own static data (no user input). Text fields go through esc() anyway. */
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ENTITY={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'};
+const esc=s=>{let o='';for(const c of String(s))o+=ENTITY[c]??c;return o};
 const ALL=[];
 SETS.forEach(set=>set.items.forEach(it=>{it.set=set.n;it.url=`https://${it.s}.grok.me`;it.ms=undefined;ALL.push(it)}));
 const pad=n=>String(n).padStart(2,'0');
