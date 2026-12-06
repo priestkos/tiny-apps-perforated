@@ -203,7 +203,7 @@ document.documentElement.classList.add('js');
 const ENTITY={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'};
 const esc=s=>{let o='';for(const c of String(s))o+=ENTITY[c]??c;return o};
 const ALL=[];
-SETS.forEach(set=>set.items.forEach(it=>{it.set=set.n;it.url=`https://${it.s}.grok.me`;it.ms=undefined;ALL.push(it)}));
+SETS.forEach(set=>set.items.forEach(it=>{it.set=set.n;it.url=`https://${it.s}.grok.me`;it.st=undefined;ALL.push(it)}));
 const pad=n=>String(n).padStart(2,'0');
 const denomOf=s=>`<div class="denom"><small>${esc(s.k)}</small><b>${esc(s.t)}</b></div>`;
 const pmSVG=`<svg class="pm" viewBox="0 0 120 80" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="38" cy="40" r="31" stroke-width="2.6"/><circle cx="38" cy="40" r="23" stroke-width="1.1"/><path d="M74 26q11-6 22 0t22 0M74 40q11-6 22 0t22 0M74 54q11-6 22 0t22 0" stroke-width="2.6"/></g><text x="38" y="35" font-size="8" text-anchor="middle" letter-spacing="1">POSTED</text><text class="ms" x="38" y="52" font-size="13" text-anchor="middle"></text></svg>`;
@@ -239,29 +239,34 @@ if('IntersectionObserver' in window){
 }else seeAll();
 
 /* ---------- roll call: ping every app, frank the ones that answer ---------- */
+/* Only a readable (CORS) response says anything about an app: 2xx franks it, an HTTP error sends it back.
+   Opaque responses, CORS blocks, network failures and timeouts hide the status, so the app stays unknown. */
 const roll=document.getElementById('roll');
-let answered=0,silent=0;
+let answered=0,erred=0,unknown=0;
 function rollText(){
-  const done=answered+silent===ALL.length;
+  const done=answered+erred+unknown===ALL.length;
   roll.classList.toggle('done',done);
   roll.innerHTML=`<span class="tick" aria-hidden="true"></span>`+(done
-    ? `<b>${answered} of ${ALL.length}</b> stamps franked just now${silent?`, <b>${silent}</b> sent back unanswered`:''}. Each postmark carries the time that app took to answer you.`
+    ? `<b>${answered} of ${ALL.length}</b> stamps franked just now${erred?`, <b>${erred}</b> sent back with an HTTP error`:''}${unknown?`, <b>${unknown}</b> could not be checked from this browser`:''}. Each postmark carries the time that app took to answer you.`
     : `Franking the album: <b>${answered} of ${ALL.length}</b> apps have answered so far…`);
 }
 function ping(s){
   const c=new AbortController(),t0=performance.now(),to=setTimeout(()=>c.abort(),8000);
-  return fetch(s.url,{mode:'no-cors',cache:'no-store',signal:c.signal})
-    .then(()=>Math.round(performance.now()-t0)).catch(()=>null).finally(()=>clearTimeout(to));
+  return fetch(s.url,{mode:'cors',credentials:'omit',cache:'no-store',signal:c.signal})
+    .then(r=>r.type!=='basic'&&r.type!=='cors'||!r.status?{st:'unknown'}  // opaque: status unreadable
+      :r.ok?{st:'up',ms:Math.round(performance.now()-t0)}:{st:'error',code:r.status})
+    .catch(()=>({st:'unknown'})).finally(()=>clearTimeout(to));  // CORS block, network error or timeout
 }
-ALL.forEach(s=>ping(s).then(ms=>{
-  if(s.ms!==undefined)return;  // the 9s sweep already counted it silent
-  s.ms=ms;
-  if(ms===null){silent++;s.slot.classList.add('returned')}
-  else{answered++;s.slot.querySelector('.pm .ms').textContent=ms<1000?`${ms}ms`:`${(ms/1000).toFixed(1)}s`;s.btn.classList.add('franked')}
+ALL.forEach(s=>ping(s).then(res=>{
+  if(s.st!==undefined)return;  // the 9s sweep already counted it unknown
+  s.st=res.st;
+  if(res.st==='up'){answered++;s.ms=res.ms;s.slot.querySelector('.pm .ms').textContent=res.ms<1000?`${res.ms}ms`:`${(res.ms/1000).toFixed(1)}s`;s.btn.classList.add('franked')}
+  else if(res.st==='error'){erred++;s.code=res.code;s.slot.querySelector('.cap .nr').textContent=`HTTP ${res.code}`;s.slot.classList.add('returned')}
+  else unknown++;
   rollText();
   if(ov.classList.contains('open')&&ALL[cur]===s)fill(cur);
 }));
-setTimeout(()=>{ALL.forEach(s=>{if(s.ms===undefined){s.ms=null;silent++;s.slot.classList.add('returned')}});rollText()},9000);
+setTimeout(()=>{ALL.forEach(s=>{if(s.st===undefined){s.st='unknown';unknown++}});rollText()},9000);
 
 /* ---------- 3D viewer ---------- */
 const ov=document.getElementById('overlay'),scene=document.getElementById('scene'),big=document.getElementById('big');
@@ -273,7 +278,7 @@ function fill(i){
   document.getElementById('vt').textContent=s.t;
   document.getElementById('vplace').textContent=s.k;
   document.getElementById('vd').textContent=s.d;
-  const st=s.ms===undefined?'Awaiting reply':s.ms===null?'No reply this visit':`Answered in ${s.ms} ms`;
+  const st=s.st===undefined?'Awaiting reply':s.st==='up'?`Answered in ${s.ms} ms`:s.st==='error'?`Sent back with HTTP ${s.code} this visit`:'Status unknown this visit';
   document.getElementById('vmeta').innerHTML=`<span>${esc(s.s)}.grok.me</span><span>${st}</span>`;
   const v=document.getElementById('visit');v.href=s.url;v.setAttribute('aria-label',`Visit ${s.t} (opens in a new tab)`);
   document.getElementById('visitLabel').textContent=`Visit ${s.t}`;
