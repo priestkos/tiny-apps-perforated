@@ -237,34 +237,41 @@ if('IntersectionObserver' in window){
 }else seeAll();
 
 /* ---------- roll call: ping every app, frank the ones that answer ---------- */
-/* Only a readable (CORS) response says anything about an app: 2xx franks it, an HTTP error sends it back.
-   Opaque responses, CORS blocks, network failures and timeouts hide the status, so the app stays unknown. */
+/* A readable (CORS) response is the only one whose status the page can see: 2xx is "live", an HTTP error
+   sends the stamp back. Most hosts (grok.me too) send no CORS header, so that request fails; a no-cors retry
+   that gets any response means the server answered, status hidden ("answered", still franked). No response
+   to either, or the 8s timeout, is "down". */
 const roll=document.getElementById('roll');
-let answered=0,erred=0,unknown=0;
+let live=0,answered=0,erred=0,down=0;
 function rollText(){
-  const done=answered+erred+unknown===ALL.length;
+  const franked=live+answered,done=franked+erred+down===ALL.length;
   roll.classList.toggle('done',done);
   roll.innerHTML=`<span class="tick" aria-hidden="true"></span>`+(done
-    ? `<b>${answered} of ${ALL.length}</b> stamps franked just now${erred?`, <b>${erred}</b> sent back with an HTTP error`:''}${unknown?`, <b>${unknown}</b> could not be checked from this browser`:''}. Each postmark carries the time that app took to answer you.`
-    : `Franking the album: <b>${answered} of ${ALL.length}</b> apps have answered so far…`);
+    ? `<b>${franked} of ${ALL.length}</b> stamps franked just now${live?` (<b>${live}</b> confirmed live)`:''}${erred?`, <b>${erred}</b> sent back with an HTTP error`:''}${down?`, <b>${down}</b> sent back unanswered`:''}. Each postmark carries the time that app took to answer you.`
+    : `Franking the album: <b>${franked} of ${ALL.length}</b> apps have answered so far…`);
 }
 function ping(s){
   const c=new AbortController(),t0=performance.now(),to=setTimeout(()=>c.abort(),8000);
-  return fetch(s.url,{mode:'cors',credentials:'omit',cache:'no-store',signal:c.signal})
-    .then(r=>r.type!=='basic'&&r.type!=='cors'||!r.status?{st:'unknown'}  // opaque: status unreadable
-      :r.ok?{st:'up',ms:Math.round(performance.now()-t0)}:{st:'error',code:r.status})
-    .catch(()=>({st:'unknown'})).finally(()=>clearTimeout(to));  // CORS block, network error or timeout
+  const opts={credentials:'omit',cache:'no-store',signal:c.signal};
+  return fetch(s.url,{...opts,mode:'cors'})
+    .then(r=>r.ok?{st:'up',ms:Math.round(performance.now()-t0)}:{st:'error',code:r.status})
+    .catch(()=>{
+      if(c.signal.aborted)return{st:'down'};  // timed out: no retry
+      const t1=performance.now();  // CORS refused or network error: does the server answer at all?
+      return fetch(s.url,{...opts,mode:'no-cors'})
+        .then(()=>({st:'answered',ms:Math.round(performance.now()-t1)}),()=>({st:'down'}));
+    }).finally(()=>clearTimeout(to));
 }
 ALL.forEach(s=>ping(s).then(res=>{
-  if(s.st!==undefined)return;  // the 9s sweep already counted it unknown
+  if(s.st!==undefined)return;  // the 9s sweep already counted it down
   s.st=res.st;
-  if(res.st==='up'){answered++;s.ms=res.ms;s.slot.querySelector('.pm .ms').textContent=res.ms<1000?`${res.ms}ms`:`${(res.ms/1000).toFixed(1)}s`;s.btn.classList.add('franked')}
+  if(res.st==='up'||res.st==='answered'){if(res.st==='up')live++;else answered++;s.ms=res.ms;s.slot.querySelector('.pm .ms').textContent=res.ms<1000?`${res.ms}ms`:`${(res.ms/1000).toFixed(1)}s`;s.btn.classList.add('franked')}
   else if(res.st==='error'){erred++;s.code=res.code;s.slot.querySelector('.cap .nr').textContent=`HTTP ${res.code}`;s.slot.classList.add('returned')}
-  else unknown++;
+  else{down++;s.slot.classList.add('returned')}
   rollText();
   if(ov.classList.contains('open')&&ALL[cur]===s)fill(cur);
 }));
-setTimeout(()=>{ALL.forEach(s=>{if(s.st===undefined){s.st='unknown';unknown++}});rollText()},9000);
+setTimeout(()=>{ALL.forEach(s=>{if(s.st===undefined){s.st='down';down++;s.slot.classList.add('returned')}});rollText()},9000);
 
 /* ---------- 3D viewer ---------- */
 const ov=document.getElementById('overlay'),scene=document.getElementById('scene'),big=document.getElementById('big');
@@ -276,7 +283,7 @@ function fill(i){
   document.getElementById('vt').textContent=s.t;
   document.getElementById('vplace').textContent=s.k;
   document.getElementById('vd').textContent=s.d;
-  const st=s.st===undefined?'Awaiting reply':s.st==='up'?`Answered in ${s.ms} ms`:s.st==='error'?`Sent back with HTTP ${s.code} this visit`:'Status unknown this visit';
+  const st=s.st===undefined?'Awaiting reply':s.st==='up'?`Live: answered in ${s.ms} ms`:s.st==='answered'?`Answered in ${s.ms} ms (status not readable from this browser)`:s.st==='error'?`Sent back with HTTP ${s.code} this visit`:'No reply this visit';
   document.getElementById('vmeta').innerHTML=`<span>${esc(s.s)}.grok.me</span><span>${st}</span>`;
   const v=document.getElementById('visit');v.href=s.url;v.setAttribute('aria-label',`Visit ${s.t} (opens in a new tab)`);
   document.getElementById('visitLabel').textContent=`Visit ${s.t}`;

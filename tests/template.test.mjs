@@ -50,12 +50,12 @@ const flush = () => new Promise(r => setImmediate(r));
 
 test('a ping answering after the 9s sweep does not un-finish the roll call', async () => {
   const page = load();
-  page.fire(9000);  // the sweep marks every unanswered app silent
+  page.fire(9000);  // the sweep marks every unanswered app down
   assert.ok(page.els.roll.classList.contains('done'));
   page.pings[0].resolve(corsResponse(200));  // one fetch resolves late
   await flush();
   assert.ok(page.els.roll.classList.contains('done'), 'banner stuck on "Franking..."');
-  assert.equal(page.get('answered + erred + unknown'), page.get('ALL.length'));
+  assert.equal(page.get('live + answered + erred + down'), page.get('ALL.length'));
 });
 
 test('two quick next clicks advance two stamps', () => {
@@ -96,30 +96,31 @@ const state = (page, i = 0) => ({
 });
 const plaque = (page, i = 0) => { page.get(`fill(${i})`); return page.els.vmeta.innerHTML; };
 
-test('pings ask for a readable CORS response, never an opaque no-cors one', () => {
+// Most hosts (grok.me included) send no CORS header, so the CORS fetch rejects with a TypeError.
+// A no-cors retry then tells "answered, status hidden" (an opaque response) from "down" (no response).
+const corsBlocked = () => new TypeError('Failed to fetch');
+const retry = (page, i = 0) => {
+  const url = page.get(`ALL[${i}].url`), n = page.get('ALL.length');
+  const k = page.calls.findIndex((c, j) => j >= n && c.url === url);
+  return k < 0 ? null : { call: page.calls[k], ping: page.pings[k] };
+};
+
+test('each ping first asks for a readable CORS response, without credentials', () => {
   const page = load();
   assert.equal(page.calls.length, page.get('ALL.length'));
   for (const { opts } of page.calls) {
-    assert.notEqual(opts.mode, 'no-cors');
-    assert.equal(opts.mode ?? 'cors', 'cors');
+    assert.equal(opts.mode, 'cors');
+    assert.equal(opts.credentials, 'omit');
   }
 });
 
-test('an opaque response leaves health unknown: not franked, not returned', async () => {
-  const page = load();
-  page.pings[0].resolve(opaqueResponse());
-  await flush();
-  assert.deepEqual(state(page), { franked: false, returned: false });
-  assert.match(plaque(page), /Status unknown/);
-  assert.doesNotMatch(plaque(page), /Answered|No reply/);
-});
-
-test('a readable 2xx CORS response franks the stamp with its time', async () => {
+test('a readable 2xx CORS response franks the stamp as live, with its time', async () => {
   const page = load();
   page.pings[0].resolve(corsResponse(204));
   await flush();
   assert.deepEqual(state(page), { franked: true, returned: false });
-  assert.match(plaque(page), /Answered in \d+ ms/);
+  assert.match(plaque(page), /Live: answered in \d+ ms/);
+  assert.equal(retry(page), null);
 });
 
 for (const status of [404, 500, 503]) {
@@ -129,48 +130,71 @@ for (const status of [404, 500, 503]) {
     await flush();
     assert.deepEqual(state(page), { franked: false, returned: true });
     assert.match(plaque(page), new RegExp(`HTTP ${status}`));
-    assert.doesNotMatch(plaque(page), /Answered in/);
+    assert.doesNotMatch(plaque(page), /Answered in/i);
+    assert.equal(retry(page), null);
   });
 }
 
-test('a CORS-blocked or network-failed fetch is unknown, not a false outage', async () => {
+test('a CORS-blocked host that answers the no-cors retry is franked as answered, status unreadable', async () => {
   const page = load();
-  page.pings[0].reject(new TypeError('Failed to fetch'));
+  page.pings[0].reject(corsBlocked());
   await flush();
-  assert.deepEqual(state(page), { franked: false, returned: false });
-  assert.match(plaque(page), /Status unknown/);
+  const r = retry(page);
+  assert.ok(r, 'no no-cors retry was made');
+  assert.equal(r.call.opts.mode, 'no-cors');
+  assert.equal(r.call.opts.credentials, 'omit');
+  r.ping.resolve(opaqueResponse());
+  await flush();
+  assert.deepEqual(state(page), { franked: true, returned: false });
+  assert.match(plaque(page), /Answered in \d+ ms/);
+  assert.match(plaque(page), /status not readable/);
+  assert.doesNotMatch(plaque(page), /Live/);
 });
 
-test('a ping aborted by the 8s timeout is unknown, not returned', async () => {
+test('a host that fails both requests is down: sent back unanswered', async () => {
+  const page = load();
+  page.pings[0].reject(corsBlocked());
+  await flush();
+  retry(page).ping.reject(corsBlocked());
+  await flush();
+  assert.deepEqual(state(page), { franked: false, returned: true });
+  assert.match(plaque(page), /No reply/);
+});
+
+test('a ping aborted by the 8s timeout is down and is not retried', async () => {
   const page = load();
   page.fire(8000);  // abort every in-flight ping
   page.pings[0].reject(new DOMException('aborted', 'AbortError'));
   await flush();
-  assert.deepEqual(state(page), { franked: false, returned: false });
-  assert.match(plaque(page), /Status unknown/);
+  assert.equal(retry(page), null);
+  assert.deepEqual(state(page), { franked: false, returned: true });
+  assert.match(plaque(page), /No reply/);
 });
 
-test('the 9s sweep marks still-pending apps unknown, not unanswered', () => {
+test('the 9s sweep marks still-pending apps down', () => {
   const page = load();
   page.fire(9000);
-  assert.deepEqual(state(page, 3), { franked: false, returned: false });
-  assert.match(plaque(page, 3), /Status unknown/);
-  assert.equal(page.get('unknown'), page.get('ALL.length'));
-  assert.doesNotMatch(page.els.roll.innerHTML, /unanswered/);
-  assert.match(page.els.roll.innerHTML, /could not be checked/);
+  assert.deepEqual(state(page, 3), { franked: false, returned: true });
+  assert.match(plaque(page, 3), /No reply/);
+  assert.equal(page.get('down'), page.get('ALL.length'));
+  assert.match(page.els.roll.innerHTML, /sent back unanswered/);
+  assert.doesNotMatch(page.els.roll.innerHTML, /could not be checked/);
 });
 
-test('the finished banner counts franked, errored and unknown apps separately', async () => {
+test('the finished banner counts live, answered, errored and down apps', async () => {
   const page = load();
   const n = page.get('ALL.length');
   page.pings[0].resolve(corsResponse(200));
   page.pings[1].resolve(corsResponse(500));
-  page.pings[2].resolve(opaqueResponse());
-  for (let i = 3; i < n; i++) page.pings[i].reject(new TypeError('Failed to fetch'));
+  for (let i = 2; i < n; i++) page.pings[i].reject(corsBlocked());
+  await flush();
+  retry(page, 2).ping.resolve(opaqueResponse());
+  for (let i = 3; i < n; i++) retry(page, i).ping.reject(corsBlocked());
   await flush();
   assert.ok(page.els.roll.classList.contains('done'));
   const text = page.els.roll.innerHTML;
-  assert.match(text, new RegExp(`<b>1 of ${n}</b> stamps franked`));
+  assert.match(text, new RegExp(`<b>2 of ${n}</b> stamps franked`));
+  assert.match(text, /<b>1<\/b> confirmed live/);
   assert.match(text, /<b>1<\/b> sent back with an HTTP error/);
-  assert.match(text, new RegExp(`<b>${n - 2}</b> could not be checked`));
+  assert.match(text, new RegExp(`<b>${n - 3}</b> sent back unanswered`));
 });
