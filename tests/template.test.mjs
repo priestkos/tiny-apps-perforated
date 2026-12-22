@@ -20,12 +20,13 @@ function extractInlineScript(page) {
 const script = extractInlineScript(html);
 
 function el() {
-  const classes = new Set();
+  const classes = new Set(), attrs = {}, parts = {};
   return {
+    attrs,
     classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c),
       toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
-    style: { setProperty() {} }, setAttribute() {}, insertAdjacentHTML() {}, appendChild() {},
-    addEventListener() {}, focus() {}, querySelector: () => el(), innerHTML: '', textContent: '',
+    style: { setProperty() {} }, setAttribute: (k, v) => { attrs[k] = v; }, insertAdjacentHTML() {}, appendChild() {},
+    addEventListener() {}, focus() {}, querySelector: q => (parts[q] ??= el()), innerHTML: '', textContent: '',
   };
 }
 
@@ -92,8 +93,10 @@ const opaqueResponse = () => ({ type: 'opaque', status: 0, ok: false });
 
 const state = (page, i = 0) => ({
   franked: page.get(`ALL[${i}].btn.classList.contains('franked')`),
+  unread: page.get(`ALL[${i}].btn.classList.contains('unread')`),
   returned: page.get(`ALL[${i}].slot.classList.contains('returned')`),
 });
+const label = (page, i = 0) => page.get(`ALL[${i}].btn.attrs['aria-label']`);
 const plaque = (page, i = 0) => { page.get(`fill(${i})`); return page.els.vmeta.innerHTML; };
 
 // Most hosts (grok.me included) send no CORS header, so the CORS fetch rejects with a TypeError.
@@ -118,8 +121,9 @@ test('a readable 2xx CORS response franks the stamp as live, with its time', asy
   const page = load();
   page.pings[0].resolve(corsResponse(204));
   await flush();
-  assert.deepEqual(state(page), { franked: true, returned: false });
+  assert.deepEqual(state(page), { franked: true, unread: false, returned: false });
   assert.match(plaque(page), /Live: answered in \d+ ms/);
+  assert.match(label(page), /Confirmed live\. Open its plaque\.$/);
   assert.equal(retry(page), null);
 });
 
@@ -128,14 +132,14 @@ for (const status of [404, 500, 503]) {
     const page = load();
     page.pings[0].resolve(corsResponse(status));
     await flush();
-    assert.deepEqual(state(page), { franked: false, returned: true });
+    assert.deepEqual(state(page), { franked: false, unread: false, returned: true });
     assert.match(plaque(page), new RegExp(`HTTP ${status}`));
     assert.doesNotMatch(plaque(page), /Answered in/i);
     assert.equal(retry(page), null);
   });
 }
 
-test('a CORS-blocked host that answers the no-cors retry is franked as answered, status unreadable', async () => {
+test('a CORS-blocked host that answers the no-cors retry is marked unread, not franked as live', async () => {
   const page = load();
   page.pings[0].reject(corsBlocked());
   await flush();
@@ -145,7 +149,9 @@ test('a CORS-blocked host that answers the no-cors retry is franked as answered,
   assert.equal(r.call.opts.credentials, 'omit');
   r.ping.resolve(opaqueResponse());
   await flush();
-  assert.deepEqual(state(page), { franked: true, returned: false });
+  assert.deepEqual(state(page), { franked: false, unread: true, returned: false });
+  assert.equal(page.get(`ALL[0].slot.querySelector('.pm .pt').textContent`), 'UNREAD');
+  assert.match(label(page), /Answered, status unreadable\. Open its plaque\.$/);
   assert.match(plaque(page), /Answered in \d+ ms/);
   assert.match(plaque(page), /status not readable/);
   assert.doesNotMatch(plaque(page), /Live/);
@@ -157,7 +163,7 @@ test('a host that fails both requests is down: sent back unanswered', async () =
   await flush();
   retry(page).ping.reject(corsBlocked());
   await flush();
-  assert.deepEqual(state(page), { franked: false, returned: true });
+  assert.deepEqual(state(page), { franked: false, unread: false, returned: true });
   assert.match(plaque(page), /No reply/);
 });
 
@@ -167,14 +173,14 @@ test('a ping aborted by the 8s timeout is down and is not retried', async () => 
   page.pings[0].reject(new DOMException('aborted', 'AbortError'));
   await flush();
   assert.equal(retry(page), null);
-  assert.deepEqual(state(page), { franked: false, returned: true });
+  assert.deepEqual(state(page), { franked: false, unread: false, returned: true });
   assert.match(plaque(page), /No reply/);
 });
 
 test('the 9s sweep marks still-pending apps down', () => {
   const page = load();
   page.fire(9000);
-  assert.deepEqual(state(page, 3), { franked: false, returned: true });
+  assert.deepEqual(state(page, 3), { franked: false, unread: false, returned: true });
   assert.match(plaque(page, 3), /No reply/);
   assert.equal(page.get('down'), page.get('ALL.length'));
   assert.match(page.els.roll.innerHTML, /sent back unanswered/);
@@ -193,8 +199,20 @@ test('the finished banner counts live, answered, errored and down apps', async (
   await flush();
   assert.ok(page.els.roll.classList.contains('done'));
   const text = page.els.roll.innerHTML;
-  assert.match(text, new RegExp(`<b>2 of ${n}</b> stamps franked`));
-  assert.match(text, /<b>1<\/b> confirmed live/);
+  assert.match(text, new RegExp(`<b>1 of ${n}</b> stamps franked as confirmed live`));
+  assert.match(text, /<b>1<\/b> answered, status unreadable/);
   assert.match(text, /<b>1<\/b> sent back with an HTTP error/);
   assert.match(text, new RegExp(`<b>${n - 3}</b> sent back unanswered`));
+});
+
+test('opaque answers alone never add up to a confirmed live count', async () => {
+  const page = load();
+  const n = page.get('ALL.length');
+  for (let i = 0; i < n; i++) page.pings[i].reject(corsBlocked());
+  await flush();
+  for (let i = 0; i < n; i++) retry(page, i).ping.resolve(opaqueResponse());
+  await flush();
+  assert.ok(page.els.roll.classList.contains('done'));
+  assert.match(page.els.roll.innerHTML, new RegExp(`<b>0 of ${n}</b> stamps franked as confirmed live`));
+  assert.match(page.els.roll.innerHTML, new RegExp(`<b>${n}</b> answered, status unreadable`));
 });

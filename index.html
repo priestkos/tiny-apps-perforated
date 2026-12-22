@@ -92,11 +92,13 @@ main{overflow-x:clip}
 .denom b{font-size:1.28rem;line-height:1.05;letter-spacing:-.01em}
 .denom small{font-family:'Special Elite',monospace;font-weight:400;font-size:.6rem;letter-spacing:.16em;text-transform:uppercase;opacity:.92;line-height:1.3;color:var(--gold-hi)}
 
-/* cancellation postmark: appears when the site answers the roll call */
+/* cancellation postmark: red when the site is confirmed live, pale and dashed when it answered but its status can't be read */
 .pm{position:absolute;top:-7%;right:-13%;width:62%;pointer-events:none;color:var(--cancel);opacity:0;transform:scale(1.7) rotate(-24deg);
   transition:opacity .25s,transform .45s cubic-bezier(.2,1.4,.3,1);filter:drop-shadow(0 0 1px rgba(0,0,0,.6))}
 .pm text{font-family:'Special Elite',monospace;fill:currentColor}
-.franked .pm{opacity:.95;transform:scale(1) rotate(-12deg)}
+.franked .pm,.unread .pm{opacity:.95;transform:scale(1) rotate(-12deg)}
+.unread .pm{color:#cdbb97}
+.unread .pm circle{stroke-dasharray:5 3.5}
 .cap{display:flex;gap:.9em;align-items:baseline;font-family:'Special Elite',monospace;font-size:.74rem;letter-spacing:.18em;color:#a8936c;text-transform:uppercase}
 .cap a{color:var(--gold-hi);text-decoration:none;padding:6px 2px;border-bottom:1px dashed #d9a44166}
 .cap a:hover,.cap a:focus-visible{color:#fff;border-bottom-color:var(--gold-hi);outline:none}
@@ -204,7 +206,7 @@ const ALL=[];
 SETS.forEach(set=>set.items.forEach(it=>{it.set=set.n;it.url=`https://${it.s}.grok.me`;it.st=undefined;ALL.push(it)}));
 const pad=n=>String(n).padStart(2,'0');
 const denomOf=s=>`<div class="denom"><small>${esc(s.k)}</small><b>${esc(s.t)}</b></div>`;
-const pmSVG=`<svg class="pm" viewBox="0 0 120 80" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="38" cy="40" r="31" stroke-width="2.6"/><circle cx="38" cy="40" r="23" stroke-width="1.1"/><path d="M74 26q11-6 22 0t22 0M74 40q11-6 22 0t22 0M74 54q11-6 22 0t22 0" stroke-width="2.6"/></g><text x="38" y="35" font-size="8" text-anchor="middle" letter-spacing="1">POSTED</text><text class="ms" x="38" y="52" font-size="13" text-anchor="middle"></text></svg>`;
+const pmSVG=`<svg class="pm" viewBox="0 0 120 80" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="38" cy="40" r="31" stroke-width="2.6"/><circle cx="38" cy="40" r="23" stroke-width="1.1"/><path d="M74 26q11-6 22 0t22 0M74 40q11-6 22 0t22 0M74 54q11-6 22 0t22 0" stroke-width="2.6"/></g><text class="pt" x="38" y="35" font-size="8" text-anchor="middle" letter-spacing="1">POSTED</text><text class="ms" x="38" y="52" font-size="13" text-anchor="middle"></text></svg>`;
 
 const nav=document.getElementById('setnav'),album=document.getElementById('album');
 let n=0;
@@ -236,19 +238,19 @@ if('IntersectionObserver' in window){
   setTimeout(seeAll,4000);
 }else seeAll();
 
-/* ---------- roll call: ping every app, frank the ones that answer ---------- */
+/* ---------- roll call: ping every app, frank the ones confirmed live ---------- */
 /* A readable (CORS) response is the only one whose status the page can see: 2xx is "live", an HTTP error
    sends the stamp back. Most hosts (grok.me too) send no CORS header, so that request fails; a no-cors retry
-   that gets any response means the server answered, status hidden ("answered", still franked). No response
-   to either, or the 8s timeout, is "down". */
+   that gets any response means the server answered, status hidden ("answered"). That could be an error page, so
+   it gets its own UNREAD postmark and count, never "live". No response to either, or the 8s timeout, is "down". */
 const roll=document.getElementById('roll');
 let live=0,answered=0,erred=0,down=0;
 function rollText(){
-  const franked=live+answered,done=franked+erred+down===ALL.length;
+  const replied=live+answered,done=replied+erred+down===ALL.length;
   roll.classList.toggle('done',done);
   roll.innerHTML=`<span class="tick" aria-hidden="true"></span>`+(done
-    ? `<b>${franked} of ${ALL.length}</b> stamps franked just now${live?` (<b>${live}</b> confirmed live)`:''}${erred?`, <b>${erred}</b> sent back with an HTTP error`:''}${down?`, <b>${down}</b> sent back unanswered`:''}. Each postmark carries the time that app took to answer you.`
-    : `Franking the album: <b>${franked} of ${ALL.length}</b> apps have answered so far…`);
+    ? `<b>${live} of ${ALL.length}</b> stamps franked as confirmed live${answered?`, <b>${answered}</b> answered, status unreadable`:''}${erred?`, <b>${erred}</b> sent back with an HTTP error`:''}${down?`, <b>${down}</b> sent back unanswered`:''}. Each postmark carries the time that app took to answer you.`
+    : `Franking the album: <b>${replied} of ${ALL.length}</b> apps have answered so far…`);
 }
 function ping(s){
   const c=new AbortController(),t0=performance.now(),to=setTimeout(()=>c.abort(),8000);
@@ -265,7 +267,13 @@ function ping(s){
 ALL.forEach(s=>ping(s).then(res=>{
   if(s.st!==undefined)return;  // the 9s sweep already counted it down
   s.st=res.st;
-  if(res.st==='up'||res.st==='answered'){if(res.st==='up')live++;else answered++;s.ms=res.ms;s.slot.querySelector('.pm .ms').textContent=res.ms<1000?`${res.ms}ms`:`${(res.ms/1000).toFixed(1)}s`;s.btn.classList.add('franked')}
+  if(res.st==='up'||res.st==='answered'){
+    const up=res.st==='up';
+    if(up)live++;else{answered++;s.slot.querySelector('.pm .pt').textContent='UNREAD'}
+    s.ms=res.ms;s.slot.querySelector('.pm .ms').textContent=res.ms<1000?`${res.ms}ms`:`${(res.ms/1000).toFixed(1)}s`;
+    s.btn.classList.add(up?'franked':'unread');
+    s.btn.setAttribute('aria-label',`${s.t}, ${s.k}. ${up?'Confirmed live':'Answered, status unreadable'}. Open its plaque.`);
+  }
   else if(res.st==='error'){erred++;s.code=res.code;s.slot.querySelector('.cap .nr').textContent=`HTTP ${res.code}`;s.slot.classList.add('returned')}
   else{down++;s.slot.classList.add('returned')}
   rollText();
