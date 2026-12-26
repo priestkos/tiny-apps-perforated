@@ -53,6 +53,21 @@ function load() {
 
 const flush = () => new Promise(r => setImmediate(r));
 
+test('both Daymark links name the app type and keep their destinations', () => {
+  const page = load();
+  for (const [slug, kind] of [['cabin-grove-garden-kind', 'Habit daybook'], ['eagle-zenith-sand-ruby', 'Habit ledger']]) {
+    const i = page.get(`ALL.findIndex(s => s.s === '${slug}')`);
+    const url = `https://${slug}.grok.me`;
+    const name = `Visit Daymark, ${kind} (opens in a new tab)`;
+    const slot = page.get(`ALL[${i}].slot.innerHTML`);
+    assert.ok(slot.includes(`href="${url}"`));
+    assert.ok(slot.includes(`aria-label="${name}"`), name);
+    page.get(`openViewer(${i})`);
+    assert.equal(page.els.visit.href, url);
+    assert.equal(page.els.visit.attrs['aria-label'], name);
+  }
+});
+
 test('the sweep updates the open plaque even if fetch ignores abort', async () => {
   const page = load();
   page.get('openViewer(0)');

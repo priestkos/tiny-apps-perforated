@@ -204,6 +204,7 @@ const ENTITY={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'};
 const esc=s=>{let o='';for(const c of String(s))o+=ENTITY[c]??c;return o};
 const ALL=[];
 SETS.forEach(set=>set.items.forEach(it=>{it.set=set.n;it.url=`https://${it.s}.grok.me`;it.st=undefined;ALL.push(it)}));
+const visitName=s=>`Visit ${s.t}, ${s.k} (opens in a new tab)`;
 const pad=n=>String(n).padStart(2,'0');
 const denomOf=s=>`<div class="denom"><small>${esc(s.k)}</small><b>${esc(s.t)}</b></div>`;
 const pmSVG=`<svg class="pm" viewBox="0 0 120 80" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="38" cy="40" r="31" stroke-width="2.6"/><circle cx="38" cy="40" r="23" stroke-width="1.1"/><path d="M74 26q11-6 22 0t22 0M74 40q11-6 22 0t22 0M74 54q11-6 22 0t22 0" stroke-width="2.6"/></g><text class="pt" x="38" y="35" font-size="8" text-anchor="middle" letter-spacing="1">POSTED</text><text class="ms" x="38" y="52" font-size="13" text-anchor="middle"></text></svg>`;
@@ -218,7 +219,7 @@ SETS.forEach(set=>{
   set.items.forEach((s,j)=>{
     const idx=n++;const r=(((idx*37)%9)-4)*.55;
     const slot=document.createElement('div');slot.className='slot';s.slot=slot;
-    slot.innerHTML=`<button class="stamp" style="--i:${j};--r:${r}deg" aria-label="${esc(s.t)}, ${esc(s.k)}. Open its plaque."><div class="paper"><div class="art"><img src="shots/${s.s}.jpg" alt="" width="480" height="600" ${idx<12?'loading="eager"':'loading="lazy"'} decoding="async">${denomOf(s)}</div><div class="gloss"></div></div>${pmSVG}</button><div class="cap"><span>No. ${pad(idx+1)}</span><a href="${s.url}" target="_blank" rel="noopener" aria-label="Visit ${esc(s.t)} (opens in a new tab)">Visit ↗</a><span class="nr">no reply</span></div>`;
+    slot.innerHTML=`<button class="stamp" style="--i:${j};--r:${r}deg" aria-label="${esc(s.t)}, ${esc(s.k)}. Open its plaque."><div class="paper"><div class="art"><img src="shots/${s.s}.jpg" alt="" width="480" height="600" ${idx<12?'loading="eager"':'loading="lazy"'} decoding="async">${denomOf(s)}</div><div class="gloss"></div></div>${pmSVG}</button><div class="cap"><span>No. ${pad(idx+1)}</span><a href="${s.url}" target="_blank" rel="noopener" aria-label="${esc(visitName(s))}">Visit ↗</a><span class="nr">no reply</span></div>`;
     const b=slot.querySelector('.stamp'),g=b.querySelector('.gloss');
     s.btn=b;
     b.addEventListener('click',()=>openViewer(idx));
@@ -298,7 +299,7 @@ function fill(i){
   document.getElementById('vplace').textContent=s.k;
   document.getElementById('vd').textContent=s.d;
   showStatus(s);
-  const v=document.getElementById('visit');v.href=s.url;v.setAttribute('aria-label',`Visit ${s.t} (opens in a new tab)`);
+  const v=document.getElementById('visit');v.href=s.url;v.setAttribute('aria-label',visitName(s));
   document.getElementById('visitLabel').textContent=`Visit ${s.t}`;
 }
 function openViewer(i){
