@@ -42,12 +42,49 @@ function load() {
     fetch: (url, opts) => { calls.push({ url, opts }); return new Promise((resolve, reject) => pings.push({ resolve, reject })); },
   };
   ctx.window = ctx;
+  for (const id of ['visit', 'close']) {
+    const button = ctx.document.getElementById(id);
+    button.focus = () => { ctx.document.activeElement = button; };
+  }
   vm.runInNewContext(script, ctx);
   const fire = ms => timers.splice(0).forEach(t => (t.ms === ms ? t.fn() : timers.push(t)));
   return { ctx, els, fire, pings, calls, get: expr => vm.runInContext(expr, ctx) };
 }
 
 const flush = () => new Promise(r => setImmediate(r));
+
+function checkViewer(page, i) {
+  const stamp = page.get(`ALL[${i}]`);
+  assert.equal(page.get('cur'), i);
+  assert.equal(page.els.visit.href, stamp.url);
+  assert.equal(page.els.vt.textContent, stamp.t);
+  assert.ok(page.els.bigArt.innerHTML.includes(`shots/${stamp.s}.jpg`));
+}
+
+test('closing mid-flip cannot change the reopened plaque', () => {
+  const page = load();
+  page.get('openViewer(0)');
+  page.els.next.onclick();
+  page.els.close.onclick();
+  page.get('openViewer(4)');
+  checkViewer(page, 4);
+  page.fire(300);
+  checkViewer(page, 4);
+});
+
+test('each step updates Visit immediately without stealing focus', () => {
+  const page = load();
+  page.get('openViewer(0)');
+  page.els.close.focus();
+  page.els.next.onclick();
+  checkViewer(page, 1);
+  page.fire(60);
+  assert.equal(page.ctx.document.activeElement, page.els.close);
+  page.els.next.onclick();
+  checkViewer(page, 2);
+  page.els.prev.onclick();
+  checkViewer(page, 1);
+});
 
 test('a ping answering after the 9s sweep does not un-finish the roll call', async () => {
   const page = load();

@@ -109,7 +109,7 @@ main{overflow-x:clip}
 .overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;visibility:hidden;opacity:0;
   background:radial-gradient(circle at 50% 40%,rgba(20,12,8,.8),rgba(0,0,0,.95));backdrop-filter:blur(8px);
   transition:opacity .35s,visibility .35s;perspective:1600px;overflow:auto;padding:24px 20px}
-.overlay.open{visibility:visible;opacity:1}
+.overlay.open{visibility:visible;opacity:1;transition-property:opacity}
 .scene{position:relative;display:flex;flex-direction:column;align-items:center;transform-style:preserve-3d;
   transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .15s ease-out}
 .scene.settle{transition:transform .6s cubic-bezier(.2,.8,.2,1)}
@@ -178,7 +178,7 @@ footer a{color:#b59d72}
   STAMPS PRESSED FROM SCREENSHOTS, 5 NOVEMBER 2026 · NO REAL POSTAGE VALUE
 </footer>
 
-<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="vt">
+<div class="overlay" id="overlay" inert role="dialog" aria-modal="true" aria-labelledby="vt">
   <button class="close" id="close" aria-label="Close">✕</button>
   <button class="nav prev" id="prev" aria-label="Previous stamp">‹</button>
   <button class="nav next" id="next" aria-label="Next stamp">›</button>
@@ -283,7 +283,7 @@ setTimeout(()=>{ALL.forEach(s=>{if(s.st===undefined){s.st='down';down++;s.slot.c
 
 /* ---------- 3D viewer ---------- */
 const ov=document.getElementById('overlay'),scene=document.getElementById('scene'),big=document.getElementById('big');
-let cur=0,opener=null;
+let cur=0;
 function fill(i){
   const s=ALL[i];cur=i;
   document.getElementById('bigArt').innerHTML=`<img src="shots/${s.s}.jpg" alt="Screenshot of ${esc(s.t)}" width="480" height="600">`+denomOf(s);
@@ -296,12 +296,32 @@ function fill(i){
   const v=document.getElementById('visit');v.href=s.url;v.setAttribute('aria-label',`Visit ${s.t} (opens in a new tab)`);
   document.getElementById('visitLabel').textContent=`Visit ${s.t}`;
 }
-function openViewer(i){opener=document.activeElement;fill(i);scene.classList.add('settle');scene.style.setProperty('--rx','0deg');scene.style.setProperty('--ry','0deg');ov.classList.add('open');document.body.style.overflow='hidden';setTimeout(()=>document.getElementById('visit').focus({preventScroll:true}),60)}
-function closeViewer(){ov.classList.remove('open');document.body.style.overflow='';const b=ALL[cur].btn;(b||opener)?.focus({preventScroll:false})}
+function openViewer(i){
+  fill(i);
+  scene.classList.add('settle');
+  scene.style.setProperty('--rx','0deg');
+  scene.style.setProperty('--ry','0deg');
+  ov.inert=false;
+  ov.classList.add('open');
+  document.body.style.overflow='hidden';
+  document.getElementById('visit').focus({preventScroll:true});
+}
+function closeViewer(){
+  ov.inert=true;
+  ov.classList.remove('open');
+  document.body.style.overflow='';
+  ALL[cur].btn.focus();
+}
 function step(d){
-  const nx=(cur+d+ALL.length)%ALL.length;cur=nx;  // advance now: fill(nx) runs 300ms later
-  big.style.transition='transform .3s ease-in,opacity .25s';big.style.transform=`translateZ(60px) rotateY(${d>0?-90:90}deg) scale(.8)`;big.style.opacity='0';
-  setTimeout(()=>{fill(nx);big.style.transition='none';big.style.transform=`translateZ(60px) rotateY(${d>0?90:-90}deg) scale(.8)`;void big.offsetWidth;big.style.transition='transform .6s cubic-bezier(.2,.9,.25,1.15),opacity .3s';big.style.transform='';big.style.opacity=''},300);
+  // Change the destination and artwork together. Only the entrance is animated.
+  fill((cur+d+ALL.length)%ALL.length);
+  big.style.transition='none';
+  big.style.transform=`translateZ(60px) rotateY(${d>0?90:-90}deg) scale(.8)`;
+  big.style.opacity='0';
+  void big.offsetWidth;
+  big.style.transition='';
+  big.style.transform='';
+  big.style.opacity='';
 }
 document.getElementById('close').onclick=closeViewer;
 document.getElementById('prev').onclick=()=>step(-1);
