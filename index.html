@@ -185,7 +185,7 @@ footer a{color:#b59d72}
   <div class="scene" id="scene">
     <div class="big" id="big"><div class="paper"><div class="art" id="bigArt"></div><div class="gloss" id="bigGloss"></div></div></div>
     <div class="plaque" id="plaque">
-      <svg class="postmark" viewBox="0 0 100 100" fill="none" stroke="#7a2e2e" stroke-width="2.2" aria-hidden="true"><circle cx="50" cy="50" r="40"/><circle cx="50" cy="50" r="30" stroke-width="1"/><path d="M4 42q22-10 40 0t52 0M4 54q22-10 40 0t52 0M4 66q22-10 40 0t52 0" stroke-width="2"/><defs><path id="pmArc" d="M50 50m-35 0a35 35 0 1 1 70 0"/></defs><text font-family="Special Elite" font-size="8.5" fill="#7a2e2e" stroke="none"><textPath href="#pmArc" startOffset="50%" text-anchor="middle">POSTED · GROK.ME · 2026</textPath></text></svg>
+      <svg id="seal" class="postmark" viewBox="0 0 100 100" fill="none" stroke="#7a2e2e" stroke-width="2.2" aria-hidden="true"><circle cx="50" cy="50" r="40"/><circle cx="50" cy="50" r="30" stroke-width="1"/><path d="M4 42q22-10 40 0t52 0M4 54q22-10 40 0t52 0M4 66q22-10 40 0t52 0" stroke-width="2"/><defs><path id="pmArc" d="M50 50m-35 0a35 35 0 1 1 70 0"/></defs><text font-family="Special Elite" font-size="8.5" fill="#7a2e2e" stroke="none"><textPath href="#pmArc" startOffset="50%" text-anchor="middle">POSTED · GROK.ME · 2026</textPath></text></svg>
       <div class="no" id="vno"></div>
       <h2 id="vt"></h2>
       <div class="place" id="vplace"></div>
@@ -264,8 +264,8 @@ function ping(s){
         .then(()=>({st:'answered',ms:Math.round(performance.now()-t1)}),()=>({st:'down'}));
     }).finally(()=>clearTimeout(to));
 }
-ALL.forEach(s=>ping(s).then(res=>{
-  if(s.st!==undefined)return;  // the 9s sweep already counted it down
+function finishPing(s,res){
+  if(s.st!==undefined)return;  // Count only the first result, including a timeout.
   s.st=res.st;
   if(res.st==='up'||res.st==='answered'){
     const up=res.st==='up';
@@ -277,13 +277,19 @@ ALL.forEach(s=>ping(s).then(res=>{
   else if(res.st==='error'){erred++;s.code=res.code;s.slot.querySelector('.cap .nr').textContent=`HTTP ${res.code}`;s.slot.classList.add('returned')}
   else{down++;s.slot.classList.add('returned')}
   rollText();
-  if(ov.classList.contains('open')&&ALL[cur]===s)fill(cur);
-}));
-setTimeout(()=>{ALL.forEach(s=>{if(s.st===undefined){s.st='down';down++;s.slot.classList.add('returned')}});rollText()},9000);
+  if(ov.classList.contains('open')&&ALL[cur]===s)showStatus(s);
+}
+ALL.forEach(s=>ping(s).then(res=>finishPing(s,res)));
+setTimeout(()=>ALL.forEach(s=>finishPing(s,{st:'down'})),9000);
 
 /* ---------- 3D viewer ---------- */
 const ov=document.getElementById('overlay'),scene=document.getElementById('scene'),big=document.getElementById('big');
 let cur=0;
+function showStatus(s){
+  document.getElementById('seal').style.display=s.st==='up'?'':'none';
+  const st=s.st===undefined?'Awaiting reply':s.st==='up'?`Live: answered in ${s.ms} ms`:s.st==='answered'?`Answered in ${s.ms} ms (status not readable from this browser)`:s.st==='error'?`Sent back with HTTP ${s.code} this visit`:'No reply this visit';
+  document.getElementById('vmeta').innerHTML=`<span>${esc(s.s)}.grok.me</span><span>${st}</span>`;
+}
 function fill(i){
   const s=ALL[i];cur=i;
   document.getElementById('bigArt').innerHTML=`<img src="shots/${s.s}.jpg" alt="Screenshot of ${esc(s.t)}" width="480" height="600">`+denomOf(s);
@@ -291,8 +297,7 @@ function fill(i){
   document.getElementById('vt').textContent=s.t;
   document.getElementById('vplace').textContent=s.k;
   document.getElementById('vd').textContent=s.d;
-  const st=s.st===undefined?'Awaiting reply':s.st==='up'?`Live: answered in ${s.ms} ms`:s.st==='answered'?`Answered in ${s.ms} ms (status not readable from this browser)`:s.st==='error'?`Sent back with HTTP ${s.code} this visit`:'No reply this visit';
-  document.getElementById('vmeta').innerHTML=`<span>${esc(s.s)}.grok.me</span><span>${st}</span>`;
+  showStatus(s);
   const v=document.getElementById('visit');v.href=s.url;v.setAttribute('aria-label',`Visit ${s.t} (opens in a new tab)`);
   document.getElementById('visitLabel').textContent=`Visit ${s.t}`;
 }

@@ -53,6 +53,40 @@ function load() {
 
 const flush = () => new Promise(r => setImmediate(r));
 
+test('the sweep updates the open plaque even if fetch ignores abort', async () => {
+  const page = load();
+  page.get('openViewer(0)');
+  page.fire(8000);
+  assert.ok(page.calls[0].opts.signal.aborted);
+  assert.match(page.els.vmeta.innerHTML, /Awaiting reply/);
+  page.fire(9000);
+  assert.match(page.els.vmeta.innerHTML, /No reply/);
+  page.pings[0].resolve(corsResponse(200));
+  await flush();
+  assert.match(page.els.vmeta.innerHTML, /No reply/);
+});
+
+test('only a readable success shows POSTED on the plaque', async () => {
+  const page = load();
+  page.get('openViewer(0)');
+  const seal = () => page.get(`document.getElementById('seal').style.display`);
+  assert.equal(seal(), 'none');
+  page.pings[0].resolve(corsResponse(200));
+  page.pings[1].resolve(corsResponse(503));
+  page.pings[2].reject(corsBlocked());
+  await flush();
+  retry(page, 2).ping.resolve(opaqueResponse());
+  await flush();
+  assert.equal(seal(), '');
+  for (const message of [/HTTP 503/, /status not readable/, /Awaiting reply/]) {
+    page.els.next.onclick();
+    assert.match(page.els.vmeta.innerHTML, message);
+    assert.equal(seal(), 'none');
+  }
+  page.fire(9000);
+  assert.equal(seal(), 'none');
+});
+
 function checkViewer(page, i) {
   const stamp = page.get(`ALL[${i}]`);
   assert.equal(page.get('cur'), i);
