@@ -1,6 +1,17 @@
 # Tiny Apps, Perforated
 
-A stamp album that links out to 59 small web apps on grok.me. Each stamp is a screenshot of its app. Click a stamp to open its plaque and a link to the app. Every visit pings each app and stamps a postmark on the ones that answer, showing how long each took. A red POSTED mark means a readable success status (confirmed live). A pale, dashed UNREAD mark means the app answered but the browser can't read its status, so it could be an error page. The two are counted separately.
+This stamp album links out to 59 small web apps on grok.me. Each stamp shows a screenshot. The set links jump to sections of the album without hiding the other sets.
+
+Open a stamp to read about the app. Use the left and right arrow keys to browse, or swipe on a touch screen. **Visit** opens the app in a new tab. Press **Escape** to return to the current stamp.
+
+## What the marks mean
+
+Each time you open the album, your browser checks each app. The times on the stamps show how long the replies took.
+
+- **POSTED** means the browser could read a successful HTTP response (2xx).
+- **UNREAD** means the app answered, but the browser could not read the status. The reply could be an error page.
+- **HTTP** followed by a number means the browser received an error, such as 404.
+- **No reply** means the check failed or timed out. You can still use **Visit**.
 
 The design is based on the *Stamp Gallery* page (perforated stamps, foil title, 3D plaque viewer).
 
@@ -12,3 +23,12 @@ The design is based on the *Stamp Gallery* page (perforated stamps, foil title, 
 - `shots/` holds the stamp images: 480×600 JPEGs captured from the apps.
 
 Run `python src/build.py` to rebuild `index.html`. Don't edit `index.html` by hand.
+
+## Checks
+
+From the project folder, run these after rebuilding. They use Python and Node.js standard libraries and do not contact the apps.
+
+```sh
+python -X utf8 -m unittest discover -s tests
+node --test tests/template.test.mjs
+```
